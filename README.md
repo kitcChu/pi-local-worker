@@ -4,6 +4,15 @@ HTTP worker mode for [pi](https://github.com/earendil-works/pi): control a runni
 
 A pi extension that starts a tiny HTTP server inside the session. POST a prompt, get the final answer back as JSON.
 
+## Sibling project
+
+This repo is the **server side** of a hand-in-hand pair:
+
+- [pi-local-worker](https://github.com/kitcChu/pi-local-worker) (here) — HTTP server inside a pi session
+- [dsh-pi-worker](https://github.com/kitcChu/dsh-pi-worker) — DSH/DeepSeek-harness client plugin that registers `pi_worker_status`, `pi_worker_prompt`, `pi_worker_abort`, `pi_worker_reset` tools against this server
+
+They were developed together and versioned in lockstep (both at v0.3.0). The client repo's `HANDOFF.md`-style docs and smoke test exercise this server's exact API contract.
+
 ## Install
 
 ```bash
