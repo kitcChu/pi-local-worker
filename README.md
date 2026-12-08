@@ -28,7 +28,9 @@ PI_LOCAL_WORKER_TOKEN=yourtoken pi --mode rpc --no-session \
 | Endpoint | Body | Response |
 |---|---|---|
 | `GET /health` | — | `{ ok, busy, port }` |
-| `POST /prompt` | `{ "message": "..." }` | `{ "text": "final answer" }` |
+| `POST /prompt` | `{ "message": "...", "model"?: "provider/id", "thinking"?: "off\|minimal\|low\|medium\|high\|xhigh\|max" }` | `{ "text": "final answer" }` |
+
+`model`/`thinking` are per-prompt overrides: applied before the run, restored after it settles. Unknown model or invalid thinking level → `400`. `GET /health` reports the current `model` and `thinking`.
 
 `/prompt` blocks until the agent fully settles (including retries/compaction/follow-ups). Returns `409` while busy, `504` on timeout.
 

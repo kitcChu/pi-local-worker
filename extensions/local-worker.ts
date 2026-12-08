@@ -5,9 +5,11 @@
  * (or another AI agent on the LAN) can send prompts and get final answers.
  *
  * Endpoints:
- *   GET  /health   -> { ok, busy, port, timeoutMs }
- *   POST /prompt   -> body { "message": "..." } ; blocks until the agent
- *                     settles; returns { "text": "..." }
+ *   GET  /health   -> { ok, busy, port, timeoutMs, model?, thinking? }
+ *   POST /prompt   -> body { "message": "...", "model"?: "provider/id",
+ *                     "thinking"?: "off|minimal|low|medium|high|xhigh|max" }
+ *                     ; blocks until the agent settles; returns { "text": "..." }
+ *                     model/thinking are per-prompt overrides, restored after.
  *   POST /abort    -> cancels the running prompt; returns { ok, aborted }
  *   POST /reset    -> fresh session (drops conversation history); returns { ok }
  *
@@ -24,6 +26,8 @@
 
 import http from "node:http";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+
+const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 interface Pending {
 	resolve: (text: string) => void;
@@ -74,7 +78,14 @@ export default function (pi: ExtensionAPI) {
 		}
 
 		if (req.method === "GET" && req.url === "/health") {
-			send(200, { ok: true, busy, port, timeoutMs });
+			send(200, {
+				ok: true,
+				busy,
+				port,
+				timeoutMs,
+				model: ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
+				thinking: ctx?.thinkingLevel,
+			});
 			return;
 		}
 
@@ -113,7 +124,7 @@ export default function (pi: ExtensionAPI) {
 		if (req.method === "POST" && req.url === "/prompt") {
 			let body = "";
 			req.on("data", (chunk) => (body += chunk));
-			req.on("end", () => {
+			req.on("end", async () => {
 				// Check AFTER body read: two concurrent requests both pass the
 				// early check, but only the first to finish reading gets the slot.
 				if (busy || pending) {
@@ -131,6 +142,54 @@ export default function (pi: ExtensionAPI) {
 					send(400, { error: "empty message" });
 					return;
 				}
+
+				// Optional per-prompt model/thinking overrides (restored after).
+				const parsed = JSON.parse(body) as { model?: unknown; thinking?: unknown };
+				const modelSpec = typeof parsed.model === "string" ? parsed.model.trim() : "";
+				const thinkingSpec = typeof parsed.thinking === "string" ? parsed.thinking.trim() : "";
+				if (thinkingSpec && !THINKING_LEVELS.has(thinkingSpec)) {
+					send(400, { error: `invalid thinking level; one of: ${[...THINKING_LEVELS].join(", ")}` });
+					return;
+				}
+
+				let prevModel: unknown;
+				let prevThinking: string | undefined;
+				if (modelSpec || thinkingSpec) {
+					if (!ctx) {
+						send(500, { error: "session context not ready" });
+						return;
+					}
+					prevModel = ctx.model;
+					prevThinking = pi.getThinkingLevel();
+					if (modelSpec) {
+						const slash = modelSpec.indexOf("/");
+						if (slash <= 0 || slash === modelSpec.length - 1) {
+							send(400, { error: "model must be 'provider/modelId'" });
+							return;
+						}
+						const found = ctx.modelRegistry.find(modelSpec.slice(0, slash), modelSpec.slice(slash + 1));
+						if (!found) {
+							send(400, { error: `model not found: ${modelSpec}` });
+							return;
+						}
+						const ok = await pi.setModel(found);
+						if (!ok) {
+							send(400, { error: `no auth configured for model: ${modelSpec}` });
+							return;
+						}
+					}
+					if (thinkingSpec) pi.setThinkingLevel(thinkingSpec as Parameters<typeof pi.setThinkingLevel>[0]);
+				}
+
+				const restore = async () => {
+					if (!ctx) return;
+					try {
+						if (prevModel && prevModel !== ctx.model) await pi.setModel(prevModel as never);
+						if (prevThinking) pi.setThinkingLevel(prevThinking as Parameters<typeof pi.setThinkingLevel>[0]);
+					} catch {
+						// best-effort restore; worker keeps running
+					}
+				};
 
 				const state = {
 					texts: [],
@@ -156,6 +215,12 @@ export default function (pi: ExtensionAPI) {
 				});
 				pending = state;
 				busy = true; // synchronous, before sendUserMessage — closes the race
+
+				const originalCleanup = state.cleanup;
+				state.cleanup = (err?: Error) => {
+					originalCleanup(err);
+					void restore();
+				};
 
 				try {
 					pi.sendUserMessage(message);
