@@ -1,0 +1,3 @@
+.worker-token
+*.log
+node_modules/

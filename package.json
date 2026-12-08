@@ -1,0 +1,10 @@
+{
+  "name": "pi-local-worker",
+  "version": "0.1.0",
+  "description": "HTTP worker mode for pi: control a running pi agent from another process or AI agent on the LAN",
+  "keywords": ["pi-package", "pi", "pi-coding-agent", "http", "worker", "rpc"],
+  "license": "MIT",
+  "pi": {
+    "extensions": ["./extensions/local-worker.ts"]
+  }
+}
