@@ -5,9 +5,11 @@
  * (or another AI agent on the LAN) can send prompts and get final answers.
  *
  * Endpoints:
- *   GET  /health            -> { ok, busy, port }
- *   POST /prompt            -> body { "message": "..." } ; blocks until the
- *                              agent settles; returns { "text": "..." }
+ *   GET  /health   -> { ok, busy, port, timeoutMs }
+ *   POST /prompt   -> body { "message": "..." } ; blocks until the agent
+ *                     settles; returns { "text": "..." }
+ *   POST /abort    -> cancels the running prompt; returns { ok, aborted }
+ *   POST /reset    -> fresh session (drops conversation history); returns { ok }
  *
  * Env:
  *   PI_LOCAL_WORKER_PORT        (default 8900)
@@ -21,13 +23,14 @@
  */
 
 import http from "node:http";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 interface Pending {
 	resolve: (text: string) => void;
 	reject: (err: Error) => void;
 	texts: string[];
 	timer: ReturnType<typeof setTimeout>;
+	cleanup: (err?: Error) => void;
 }
 
 const WORKER_FLAG = "__piLocalWorkerStarted";
@@ -43,6 +46,18 @@ export default function (pi: ExtensionAPI) {
 
 	let busy = false;
 	let pending: Pending | null = null;
+	let ctx: ExtensionContext | null = null;
+
+	pi.on("session_start", async (_event, c) => {
+		ctx = c;
+	});
+
+	pi.registerCommand("worker-reset", {
+		description: "Reset the worker session (drops conversation history)",
+		handler: async (_args, c) => {
+			await c.newSession();
+		},
+	});
 
 	const server = http.createServer((req, res) => {
 		const send = (status: number, body: unknown) => {
@@ -59,18 +74,52 @@ export default function (pi: ExtensionAPI) {
 		}
 
 		if (req.method === "GET" && req.url === "/health") {
-			send(200, { ok: true, busy, port });
+			send(200, { ok: true, busy, port, timeoutMs });
+			return;
+		}
+
+		if (req.method === "POST" && req.url === "/abort") {
+			if (!busy) {
+				send(200, { ok: true, aborted: false, note: "nothing running" });
+				return;
+			}
+			try {
+				ctx?.abort();
+			} catch (err) {
+				send(500, { error: err instanceof Error ? err.message : String(err) });
+				return;
+			}
+			send(200, { ok: true, aborted: true });
+			return;
+		}
+
+		if (req.method === "POST" && req.url === "/reset") {
+			if (busy) {
+				send(409, { error: "agent busy; abort first" });
+				return;
+			}
+			try {
+				// Runs the registered command with a full ExtensionCommandContext
+				// (newSession is command-only; deadlock risk in event handlers).
+				pi.sendUserMessage("/worker-reset", { expandPromptTemplates: true });
+			} catch (err) {
+				send(500, { error: err instanceof Error ? err.message : String(err) });
+				return;
+			}
+			send(200, { ok: true, note: "session reset" });
 			return;
 		}
 
 		if (req.method === "POST" && req.url === "/prompt") {
-			if (busy || pending) {
-				send(409, { error: "agent busy" });
-				return;
-			}
 			let body = "";
 			req.on("data", (chunk) => (body += chunk));
 			req.on("end", () => {
+				// Check AFTER body read: two concurrent requests both pass the
+				// early check, but only the first to finish reading gets the slot.
+				if (busy || pending) {
+					send(409, { error: "agent busy" });
+					return;
+				}
 				let message = "";
 				try {
 					message = String((JSON.parse(body) as { message?: unknown }).message ?? "");
@@ -83,34 +132,35 @@ export default function (pi: ExtensionAPI) {
 					return;
 				}
 
-				const state: Pending = {
+				const state = {
 					texts: [],
 					resolve: () => {},
 					reject: () => {},
 					timer: setTimeout(() => {
-						cleanup(new Error("prompt timed out"));
+						state.cleanup(new Error("prompt timed out"));
+						ctx?.abort(); // stop the runaway run; free the slot
 					}, timeoutMs),
-				};
-				const promise = new Promise<string>((resolve, reject) => {
-					state.resolve = resolve;
-					state.reject = reject;
-				});
-				pending = state;
-				busy = true;
-
-				const cleanup = (err?: Error) => {
+					cleanup: (_err?: Error) => {},
+				} as Pending;
+				state.cleanup = (err?: Error) => {
 					if (pending !== state) return;
 					pending = null;
 					clearTimeout(state.timer);
 					if (err) state.reject(err);
 					else state.resolve(state.texts.join("\n"));
 				};
-				(state as Pending & { cleanup?: (err?: Error) => void }).cleanup = cleanup;
+
+				const promise = new Promise<string>((resolve, reject) => {
+					state.resolve = resolve;
+					state.reject = reject;
+				});
+				pending = state;
+				busy = true; // synchronous, before sendUserMessage — closes the race
 
 				try {
 					pi.sendUserMessage(message);
 				} catch (err) {
-					cleanup(err instanceof Error ? err : new Error(String(err)));
+					state.cleanup(err instanceof Error ? err : new Error(String(err)));
 				}
 
 				promise
@@ -132,9 +182,8 @@ export default function (pi: ExtensionAPI) {
 		process.stderr.write(`[pi-local-worker] listening on http://0.0.0.0:${port}${token ? " (token required)" : " (NO TOKEN — anyone on LAN can drive this agent)"}\n`);
 	});
 
-	const finish = () => {
-		const state = pending as (Pending & { cleanup?: (err?: Error) => void }) | null;
-		state?.cleanup?.(new Error("pi shutting down"));
+	const finish = (err: Error) => {
+		pending?.cleanup(err);
 		server.close();
 	};
 
@@ -158,12 +207,11 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("agent_settled", () => {
 		busy = false;
-		const state = pending as (Pending & { cleanup?: (err?: Error) => void }) | null;
-		state?.cleanup?.();
+		pending?.cleanup();
 	});
 
 	pi.on("session_shutdown", () => {
-		finish();
+		finish(new Error("pi shutting down"));
 		delete g[WORKER_FLAG]; // allow restart after /reload or session switch
 	});
 }

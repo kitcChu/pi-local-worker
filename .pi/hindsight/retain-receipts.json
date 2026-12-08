@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "receipts": [
+    {
+      "createdAt": "2026-12-08T07:59:43.660Z",
+      "bankId": "pi-coding",
+      "documentId": "pi-explicit:662aeca52a9f75d7:443f7d4a84ca584d",
+      "queueJobId": "4a550fc5-a16d-4fb5-b110-fad3e531e69d",
+      "updateMode": "replace",
+      "source": "tool",
+      "context": "User asked to remember codeword BANANA-42 in pi-local-worker session.",
+      "tags": [
+        "source:pi",
+        "harness:pi",
+        "project:github-com-kitcchu-pi-local-worker",
+        "repo:pi-local-worker-c5f9d466232a",
+        "session:662aeca52a9f75d7",
+        "codeword"
+      ]
+    }
+  ]
+}

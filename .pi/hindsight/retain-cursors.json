@@ -1,0 +1,25 @@
+{
+  "version": 3,
+  "sessions": {
+    "662aeca52a9f75d7": {
+      "index": 4,
+      "chainHash": "6c9dc82480c07168bcd0039108baf8a6e95276a60e832e23340de3554d0b564e",
+      "idChainHash": "2a132dbfe4784627b86aa3807cd19cfeff487aab3dd7a60d0ab119a72e736936",
+      "tailStart": 0,
+      "messageIds": [
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      "fingerprints": [
+        "037896e56fb6223dc05422d1a9e6bd6424392b5863c12c789d536c7f113d8a80",
+        "2411fe78e2a0936b27890698fd1ca705b1247120df76c1ebf15d2ec7cfb356eb",
+        "bc05c4181a29d8ec7857d40c3a2f4ac6b7193166d4d3e58da6d1ca7ea3b2872d",
+        "ea73ccb77144cc15de50e29e42fbc78b1b2e1ffbd5ea3ec977125356f1171e02",
+        "a6c80f964c1699d1c2147c7fe277e091ec4c8b1f3b77bcabbe52e773f08c65dd"
+      ]
+    }
+  }
+}

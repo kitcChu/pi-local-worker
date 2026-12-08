@@ -38,7 +38,14 @@ PI_LOCAL_WORKER_TOKEN=yourtoken pi --mode rpc --no-session \
 |---|---|---|
 | `PI_LOCAL_WORKER_PORT` | `8900` | Listen port (binds `0.0.0.0`) |
 | `PI_LOCAL_WORKER_TOKEN` | — | If set, requires `Authorization: Bearer <token>`; if unset, **anyone on the LAN can drive the agent** |
-| `PI_LOCAL_WORKER_TIMEOUT_MS` | `600000` | Per-prompt timeout |
+| `PI_LOCAL_WORKER_TIMEOUT_MS` | `600000` | Per-prompt timeout; on expiry the run is aborted |
+
+## v0.2.0 endpoints
+
+| Endpoint | Body | Response |
+|---|---|---|
+| `POST /abort` | — | `{ ok, aborted }` — cancels running prompt |
+| `POST /reset` | — | `{ ok }` — fresh session, drops history; `409` if busy |
 
 ## Security
 
