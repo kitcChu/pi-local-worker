@@ -16,7 +16,7 @@ They were developed together and versioned in lockstep (both at v0.3.0). The cli
 ## Install
 
 ```bash
-pi install git:github.com/<you>/pi-local-worker
+pi install git:github.com/kitcChu/pi-local-worker
 # or local:
 pi install /path/to/pi-local-worker
 # or one-shot:
